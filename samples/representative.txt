@@ -1,0 +1,3 @@
+the quick brown fox jumps over the lazy dog.
+this sample text helps the program guess the encryption key.
+common english words appear often in representative files.
