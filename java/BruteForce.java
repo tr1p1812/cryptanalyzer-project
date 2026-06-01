@@ -4,14 +4,10 @@ import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
 
-// угадываем ключ, перебирая все варианты от 0 до 35
-// берём тот, где текст больше похож на нормальный английский
+// угадываем ключ: пробуем все 36 вариантов и выбираем лучший текст
 public class BruteForce {
 
-    // для короткого текста brute force часто ошибается
-    private static final int MIN_RECOMMENDED_LENGTH = 50;
-
-    // простые английские слова — по ним проверяем, похож ли текст на настоящий
+    // частые английские слова — по ним оцениваем, похож ли текст на нормальный
     private static final Set<String> COMMON_WORDS = new HashSet<>(Arrays.asList(
             "the", "and", "that", "have", "for", "not", "with", "you", "this", "but",
             "his", "from", "they", "she", "her", "been", "than", "its", "who", "did",
@@ -19,31 +15,12 @@ public class BruteForce {
             "day", "man", "new", "now", "old", "see", "way", "may", "say", "how"
     ));
 
+    // меньше этого числа символов — ключ может угадаться неправильно
+    private static final int MIN_RECOMMENDED_LENGTH = 50;
+
     private final Cipher cipher = new Cipher();
 
-    // пробуем каждый ключ и выбираем лучший
-    public int findKey(String encryptedText, String representativeText) {
-        int bestKey = 0;
-        double bestScore = Double.NEGATIVE_INFINITY;
-
-        for (int key = 0; key < Cipher.size(); key++) {
-            String decrypted = cipher.decrypt(encryptedText, key);
-            double score = scoreText(decrypted, representativeText);
-            if (score > bestScore) {
-                bestScore = score;
-                bestKey = key;
-            }
-        }
-
-        return bestKey;
-    }
-
-    public String decryptByBruteForce(String encryptedText, String representativeText) {
-        int key = findKey(encryptedText, representativeText);
-        return cipher.decrypt(encryptedText, key);
-    }
-
-    // читаем файлы, находим ключ, сохраняем результат
+    // главный метод: читаем файлы, подбираем ключ, сохраняем расшифровку
     public void decrypt(String inputFile, String outputFile, String representativeFile,
                         FileManager fileManager, Validator validator) throws IOException {
         if (!validator.isFileExists(inputFile)) {
@@ -71,46 +48,80 @@ public class BruteForce {
         System.out.println("Подобранный ключ: " + key);
     }
 
-    private void validateEncryptedText(String inputFile, String encrypted) throws IOException {
-        if (encrypted == null || encrypted.isBlank()) {
-            throw new IOException(
-                    "Зашифрованный файл пустой или содержит только пробелы: " + inputFile);
-        }
+    // расшифровка строки без файлов (удобно для тестов)
+    public String decryptByBruteForce(String encryptedText, String representativeText) {
+        int key = findKey(encryptedText, representativeText);
+        return cipher.decrypt(encryptedText, key);
     }
 
-    private void warnIfShortText(String encrypted) {
-        int encodable = cipher.countEncodableChars(encrypted);
-        if (encodable < MIN_RECOMMENDED_LENGTH) {
-            System.out.println("Предупреждение: текст короткий (" + encodable
-                    + " символов под алфавит, рекомендуется от " + MIN_RECOMMENDED_LENGTH + "). "
-                    + "Ключ может быть подобран неверно. Используйте длинный текст, "
-                    + "файл-образец или режим 2 с известным ключом.");
-        }
-    }
+    // перебираем ключи от 0 до 35 и берём тот, у кого выше оценка
+    public int findKey(String encryptedText, String representativeText) {
+        int bestKey = 0;
+        double bestScore = Double.NEGATIVE_INFINITY;
 
-    private void warnIfBlankRepresentative(String representativeFile, String representative) {
-        if (representative == null || representative.isBlank()) {
-            System.out.println("Предупреждение: файл-образец пустой: " + representativeFile + ". "
-                    + "Brute force будет работать только по частым английским словам.");
-        }
-    }
-
-    // считаем общий балл — насколько текст «похож на настоящий»
-    private double scoreText(String text, String representativeText) {
-        double score = 0;
-
-        if (representativeText != null && !representativeText.isBlank()) {
-            score += scoreByWordOverlap(text, representativeText);
+        for (int key = 0; key < Cipher.size(); key++) {
+            String decrypted = cipher.decrypt(encryptedText, key);
+            double score = scoreText(decrypted, representativeText);
+            if (score > bestScore) {
+                bestScore = score;
+                bestKey = key;
+            }
         }
 
-        score += scoreByDictionary(text);
-        score += scoreBySpaces(text);
-        score += scoreByAlphabetChars(text);
-
-        return score;
+        return bestKey;
     }
 
-    // сколько слов совпало с файлом-образцом
+    // вытаскиваем слова из текста (только латиница, длина от 2 букв)
+    private Set<String> extractWords(String text) {
+        Set<String> words = new HashSet<>();
+        for (String word : text.toLowerCase(Locale.ROOT).split("[^a-z]+")) {
+            if (word.length() >= 2) {
+                words.add(word);
+            }
+        }
+        return words;
+    }
+
+    // плюс к оценке, если много «наших» символов
+    private double scoreByAlphabetChars(String text) {
+        if (text.isEmpty()) {
+            return 0;
+        }
+
+        long valid = text.chars().filter(ch -> Cipher.contains((char) ch)).count();
+        return (double) valid / text.length() * 30;
+    }
+
+    // плюс, если пробелов примерно столько же, как в обычном тексте
+    private double scoreBySpaces(String text) {
+        if (text.isEmpty()) {
+            return 0;
+        }
+
+        long spaces = text.chars().filter(ch -> ch == ' ').count();
+        double ratio = (double) spaces / text.length();
+        double ideal = 0.15;
+        return Math.max(0, 20 - Math.abs(ratio - ideal) * 200);
+    }
+
+    // плюс за совпадение со списком частых слов
+    private double scoreByDictionary(String text) {
+        Set<String> words = extractWords(text);
+        if (words.isEmpty()) {
+            return 0;
+        }
+
+        int matches = 0;
+        for (String word : words) {
+            if (COMMON_WORDS.contains(word)) {
+                matches++;
+            }
+        }
+
+        return (double) matches / words.size() * 50;
+    }
+
+    // плюс, если слова совпали с файлом-образцом
     private double scoreByWordOverlap(String text, String representativeText) {
         Set<String> referenceWords = extractWords(representativeText);
         if (referenceWords.isEmpty()) {
@@ -128,53 +139,45 @@ public class BruteForce {
         return (double) matches / referenceWords.size() * 100;
     }
 
-    // сколько слов из текста есть в списке частых английских слов
-    private double scoreByDictionary(String text) {
-        Set<String> words = extractWords(text);
-        if (words.isEmpty()) {
-            return 0;
+    // складываем все части оценки в одно число
+    private double scoreText(String text, String representativeText) {
+        double score = 0;
+
+        if (representativeText != null && !representativeText.isBlank()) {
+            score += scoreByWordOverlap(text, representativeText);
         }
 
-        int matches = 0;
-        for (String word : words) {
-            if (COMMON_WORDS.contains(word)) {
-                matches++;
-            }
-        }
+        score += scoreByDictionary(text);
+        score += scoreBySpaces(text);
+        score += scoreByAlphabetChars(text);
 
-        return (double) matches / words.size() * 50;
+        return score;
     }
 
-    // в обычном тексте пробелов должно быть примерно 15%
-    private double scoreBySpaces(String text) {
-        if (text.isEmpty()) {
-            return 0;
+    // предупреждение, если образец пустой
+    private void warnIfBlankRepresentative(String representativeFile, String representative) {
+        if (representative == null || representative.isBlank()) {
+            System.out.println("Предупреждение: файл-образец пустой: " + representativeFile + ". "
+                    + "Brute force будет работать только по частым английским словам.");
         }
-
-        long spaces = text.chars().filter(ch -> ch == ' ').count();
-        double ratio = (double) spaces / text.length();
-        double ideal = 0.15;
-        return Math.max(0, 20 - Math.abs(ratio - ideal) * 200);
     }
 
-    // чем больше «правильных» символов, тем лучше
-    private double scoreByAlphabetChars(String text) {
-        if (text.isEmpty()) {
-            return 0;
+    // предупреждение, если зашифрованный текст слишком короткий
+    private void warnIfShortText(String encrypted) {
+        int encodable = cipher.countEncodableChars(encrypted);
+        if (encodable < MIN_RECOMMENDED_LENGTH) {
+            System.out.println("Предупреждение: текст короткий (" + encodable
+                    + " символов под алфавит, рекомендуется от " + MIN_RECOMMENDED_LENGTH + "). "
+                    + "Ключ может быть подобран неверно. Используйте длинный текст, "
+                    + "файл-образец или режим 2 с известным ключом.");
         }
-
-        long valid = text.chars().filter(ch -> Cipher.contains((char) ch)).count();
-        return (double) valid / text.length() * 30;
     }
 
-    // вырезаем слова из текста (только английские буквы)
-    private Set<String> extractWords(String text) {
-        Set<String> words = new HashSet<>();
-        for (String word : text.toLowerCase(Locale.ROOT).split("[^a-z]+")) {
-            if (word.length() >= 2) {
-                words.add(word);
-            }
+    // ошибка, если входной файл пустой
+    private void validateEncryptedText(String inputFile, String encrypted) throws IOException {
+        if (encrypted == null || encrypted.isBlank()) {
+            throw new IOException(
+                    "Зашифрованный файл пустой или содержит только пробелы: " + inputFile);
         }
-        return words;
     }
 }

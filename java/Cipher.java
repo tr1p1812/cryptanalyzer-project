@@ -1,31 +1,58 @@
 import java.util.HashMap;
 import java.util.Map;
 
-// шифрование и расшифровка текста
-// каждая буква сдвигается в алфавите на число ключа
+// здесь живёт шифр цезаря: каждая буква сдвигается на ключ в своём алфавите
 public class Cipher {
 
-    // все символы, с которыми умеет работать программа (36 штук)
+    // буквы и знаки, с которыми умеем работать (всего 36)
     public static final char[] CHARS = {
             'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm',
             'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
             '.', ',', '"', '\'', ':', '-', '!', '?', ' ', '\n'
     };
 
-    // таблица: символ → его номер в алфавите
+    // чтобы быстро узнать номер символа в алфавите
     private static final Map<Character, Integer> INDEX = buildIndex();
 
-    // сдвигаем буквы вперёд — получаем шифротекст
-    public String encrypt(String text, int shift) {
-        return transform(text, shift);
+    // сколько символов в алфавите (ключи от 0 до size - 1)
+    public static int size() {
+        return CHARS.length;
     }
 
-    // сдвигаем буквы назад — получаем исходный текст
-    public String decrypt(String text, int shift) {
-        return transform(text, -shift);
+    // проверяем, входит ли символ в наш алфавит
+    public static boolean contains(char c) {
+        return INDEX.containsKey(c);
     }
 
-    // сколько символов в тексте можно зашифровать
+    // номер символа в алфавите (-1 если символ нам не подходит)
+    public static int indexOf(char c) {
+        return INDEX.getOrDefault(c, -1);
+    }
+
+    // берём символ по номеру, с зацикливанием если номер большой
+    public static char charAt(int index) {
+        int normalized = Math.floorMod(index, CHARS.length);
+        return CHARS[normalized];
+    }
+
+    // большие буквы превращаем в маленькие
+    public static char normalizeChar(char c) {
+        if (c >= 'A' && c <= 'Z') {
+            return (char) (c + ('a' - 'A'));
+        }
+        return c;
+    }
+
+    // один раз заполняем таблицу символ -> номер
+    private static Map<Character, Integer> buildIndex() {
+        Map<Character, Integer> map = new HashMap<>(CHARS.length);
+        for (int i = 0; i < CHARS.length; i++) {
+            map.put(CHARS[i], i);
+        }
+        return map;
+    }
+
+    // считаем, сколько символов в тексте можно зашифровать
     public int countEncodableChars(String text) {
         if (text == null || text.isEmpty()) {
             return 0;
@@ -40,61 +67,34 @@ public class Cipher {
         return count;
     }
 
-    // сколько всего символов в алфавите (это же максимальный ключ + 1)
-    public static int size() {
-        return CHARS.length;
+    // расшифровка: сдвиг назад
+    public String decrypt(String text, int shift) {
+        return transform(text, -shift);
     }
 
-    public static boolean contains(char c) {
-        return INDEX.containsKey(c);
+    // шифрование: сдвиг вперёд
+    public String encrypt(String text, int shift) {
+        return transform(text, shift);
     }
 
-    // номер символа в алфавите, или -1 если символ не подходит
-    public static int indexOf(char c) {
-        return INDEX.getOrDefault(c, -1);
-    }
-
-    // берём символ по номеру; если номер большой — возвращаемся к началу алфавита
-    public static char charAt(int index) {
-        int normalized = Math.floorMod(index, CHARS.length);
-        return CHARS[normalized];
-    }
-
-    private static Map<Character, Integer> buildIndex() {
-        Map<Character, Integer> map = new HashMap<>(CHARS.length);
-        for (int i = 0; i < CHARS.length; i++) {
-            map.put(CHARS[i], i);
-        }
-        return map;
-    }
-
-    // проходим по каждой букве текста и сдвигаем её
+    // проходим по тексту и сдвигаем только подходящие символы
     private String transform(String text, int shift) {
         if (text == null || text.isEmpty()) {
             return "";
         }
 
-        int alphabetSize = size();
-        int normalizedShift = Math.floorMod(shift, alphabetSize);
+        int normalizedShift = Math.floorMod(shift, size());
         StringBuilder result = new StringBuilder(text.length());
 
         for (int i = 0; i < text.length(); i++) {
             char c = normalizeChar(text.charAt(i));
             int index = indexOf(c);
             if (index < 0) {
-                continue; // русские буквы и цифры пропускаем
+                continue; // русские буквы и цифры не трогаем
             }
             result.append(charAt(index + normalizedShift));
         }
 
         return result.toString();
-    }
-
-    // Hello → hello
-    public static char normalizeChar(char c) {
-        if (c >= 'A' && c <= 'Z') {
-            return (char) (c + ('a' - 'A'));
-        }
-        return c;
     }
 }

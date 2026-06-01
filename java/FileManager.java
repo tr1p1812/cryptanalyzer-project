@@ -8,60 +8,21 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 
-// работа с файлами: поиск пути, чтение и запись
+// читаем и пишем файлы, ищем их на диске
 public class FileManager {
 
+    // сколько символов читаем за один раз
+    private static final int READ_BUFFER = 8192;
+
+    // папка проекта cryptanalyzer (где лежат java и samples)
     private final Path projectRoot = findProjectRoot();
 
+    // отдаём путь к корню проекта
     public Path projectRoot() {
         return projectRoot;
     }
 
-    // полный путь оставляем как есть, короткий ищем в нескольких папках
-    public Path resolve(String userPath) {
-        if (userPath == null || userPath.trim().isEmpty()) {
-            throw new IllegalArgumentException("Путь к файлу не указан.");
-        }
-
-        Path path = Paths.get(userPath.trim());
-        if (path.isAbsolute()) {
-            return path.normalize();
-        }
-
-        // ищем файл там, где он скорее всего лежит
-        for (Path base : searchBases()) {
-            Path candidate = base.resolve(path).normalize();
-            if (Files.exists(candidate)) {
-                return candidate;
-            }
-        }
-
-        // файла ещё нет — сохраним в текущей папке
-        return currentWorkingDirectory().resolve(path).normalize();
-    }
-
-    // открываем файл и читаем весь текст
-    public String readFile(String filePath) throws IOException {
-        Path path = Paths.get(filePath);
-        StringBuilder content = new StringBuilder();
-
-        try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
-            char[] buffer = new char[8192];
-            int read;
-            while ((read = reader.read(buffer)) != -1) {
-                content.append(buffer, 0, read);
-            }
-        }
-
-        // убираем лишние символы в начале файла и приводим переносы строк к одному виду
-        String text = content.toString().replace("\r\n", "\n").replace("\r", "\n");
-        if (!text.isEmpty() && text.charAt(0) == '\uFEFF') {
-            text = text.substring(1);
-        }
-        return text;
-    }
-
-    // сохраняем текст в файл; папку создаём, если её ещё нет
+    // записываем текст в файл, папки создаём при необходимости
     public void writeFile(String content, String filePath) throws IOException {
         Path path = Paths.get(filePath);
         Path parent = path.getParent();
@@ -74,16 +35,55 @@ public class FileManager {
         }
     }
 
-    // где программа ищет файлы
-    private List<Path> searchBases() {
-        List<Path> bases = new ArrayList<>();
-        bases.add(currentWorkingDirectory());
-        bases.add(projectRoot);
-        bases.add(Paths.get(System.getProperty("user.home")));
-        return bases;
+    // читаем весь файл в одну строку
+    public String readFile(String filePath) throws IOException {
+        Path path = Paths.get(filePath);
+        StringBuilder content = new StringBuilder();
+
+        try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+            char[] buffer = new char[READ_BUFFER];
+            int read;
+            while ((read = reader.read(buffer)) != -1) {
+                content.append(buffer, 0, read);
+            }
+        }
+
+        // приводим переносы строк к одному виду и убираем служебный символ в начале
+        String text = content.toString().replace("\r\n", "\n").replace("\r", "\n");
+        if (!text.isEmpty() && text.charAt(0) == '\uFEFF') {
+            text = text.substring(1);
+        }
+        return text;
     }
 
-    // ищем папку cryptanalyzer (где есть java и samples)
+    // находим полный путь: абсолютный оставляем, короткий ищем в нескольких папках
+    public Path resolve(String userPath) {
+        if (userPath == null || userPath.trim().isEmpty()) {
+            throw new IllegalArgumentException("Путь к файлу не указан.");
+        }
+
+        Path path = Paths.get(userPath.trim());
+        if (path.isAbsolute()) {
+            return path.normalize();
+        }
+
+        for (Path base : searchBases()) {
+            Path candidate = base.resolve(path).normalize();
+            if (Files.exists(candidate)) {
+                return candidate;
+            }
+        }
+
+        // файла ещё нет — будем сохранять относительно текущей папки
+        return currentWorkingDirectory().resolve(path).normalize();
+    }
+
+    // папка, из которой запустили программу
+    private static Path currentWorkingDirectory() {
+        return Paths.get(System.getProperty("user.dir")).toAbsolutePath().normalize();
+    }
+
+    // ищем вверх по дереву папку с java и samples
     private static Path findProjectRoot() {
         Path cwd = currentWorkingDirectory();
 
@@ -98,7 +98,12 @@ public class FileManager {
         return currentWorkingDirectory();
     }
 
-    private static Path currentWorkingDirectory() {
-        return Paths.get(System.getProperty("user.dir")).toAbsolutePath().normalize();
+    // где ищем файлы, если путь короткий
+    private List<Path> searchBases() {
+        List<Path> bases = new ArrayList<>();
+        bases.add(currentWorkingDirectory());
+        bases.add(projectRoot);
+        bases.add(Paths.get(System.getProperty("user.home")));
+        return bases;
     }
 }
